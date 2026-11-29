@@ -6,7 +6,11 @@ OUT_DIR on every status or step change and every few minutes; timeline.jsonl rec
 holds console errors, failed requests and timings. When the run ends, OUT_DIR gets shots of the run and task pages
 and, if --open names a file in the workspace, renders of that file at desktop and phone widths.
 
-    python tools/ui_drive.py OUT_DIR --flow coding --name NAME --workspace DIR --text "what you want" [--open index.html]
+    python tools/ui_drive.py OUT_DIR --flow coding --name NAME --workspace DIR --text "what you want"
+        [--answer "Label prefix=value"]... [--open index.html] [--max-minutes N] [--headless]
+
+--answer fills a draft-form field by the start of its label (the template's questions). --max-minutes stops
+following the run (the run itself is not touched) and exits 1, so a test cannot hang. Exits 0 when the run is done.
 """
 import argparse
 import asyncio
@@ -66,7 +70,7 @@ async def main(a):
         print(json.dumps(rec), flush=True)
 
     profile = tempfile.mkdtemp(prefix="ariadne-ui-drive-")
-    args = [CHROME, f"--remote-debugging-port={PORT}", f"--user-data-dir={profile}", "--no-first-run",
+    args = [CHROME, f"--remote-debugging-port={a.port}", f"--user-data-dir={profile}", "--no-first-run",
             "--no-default-browser-check", "--window-size=1440,1000", "about:blank"]
     if a.headless:
         args.insert(1, "--headless=new")
@@ -74,7 +78,7 @@ async def main(a):
     try:
         for _ in range(60):
             try:
-                tabs = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/json").read())
+                tabs = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{a.port}/json").read())
                 tab = next(t for t in tabs if t["type"] == "page")
                 break
             except Exception:
@@ -116,6 +120,11 @@ async def main(a):
             await page.eval(f"__set(__label('Workspace folder').querySelector('input'), {json.dumps(a.workspace)})")
             if a.goal:
                 await page.eval(f"(() => {{ const l = __label('Goal'); if (l) __set(l.querySelector('textarea'), {json.dumps(a.goal)}); }})()")
+            for ans in a.answer:
+                label, value = ans.split("=", 1)
+                ok = await page.eval(f"""(() => {{ const l = __label({json.dumps(label)}); if (!l) return false;
+                    const f = l.querySelector('textarea, input'); __set(f, {json.dumps(value)}); return true; }})()""")
+                note("answered", label=label, found=bool(ok))
             await page.eval("document.querySelector('input[name=when][value=now]').click()")
             await asyncio.sleep(0.3)
             await page.eval("__button('Save answers').click()")
@@ -143,11 +152,18 @@ async def main(a):
 
             # 3. Follow the run from its page until it ends
             last, last_shot = None, time.time()
+            limit = time.time() + a.max_minutes * 60 if a.max_minutes else None
+            r = {"status": "unknown"}
             while True:
-                r = next((x for x in api(a.base, "runs", limit=60) if x["id"] == run_id), None)
-                if r is None:
+                if limit and time.time() > limit:
+                    note("gave-up-following", minutes=a.max_minutes, status=r.get("status"))
+                    await shot("run-still-going")
+                    break
+                found = next((x for x in api(a.base, "runs", limit=60) if x["id"] == run_id), None)
+                if found is None:
                     await asyncio.sleep(10)
                     continue
+                r = found
                 key = (r["status"], r.get("step"))
                 if key != last:
                     note("status", status=r["status"], step=r.get("step"), steps=r.get("steps_total"),
@@ -164,7 +180,7 @@ async def main(a):
                     last_shot = time.time()
                 if r["status"] in END:
                     break
-                await asyncio.sleep(15)
+                await asyncio.sleep(a.poll)
 
             # 4. The end: run and task pages, then what it made
             await page.go(a.base + f"/#run/{run_id}", settle=3)
@@ -192,6 +208,7 @@ async def main(a):
                 "draft": draft_id, "run": run_id, "status": r["status"], "minutes": round((time.time() - t_start) / 60, 1),
                 "console": page.log}, indent=2), encoding="utf-8")
             note("end", status=r["status"])
+            return 0 if r["status"] == "done" else 1
     finally:
         tl.close()
         chrome.terminate()
@@ -208,4 +225,8 @@ if __name__ == "__main__":
     p.add_argument("--goal", default="")
     p.add_argument("--open", default="")
     p.add_argument("--headless", action="store_true")
-    asyncio.run(main(p.parse_args()))
+    p.add_argument("--answer", action="append", default=[], help="'Label prefix=value' for a draft-form field")
+    p.add_argument("--max-minutes", type=float, default=0, help="stop following the run after this long (exit 1)")
+    p.add_argument("--poll", type=float, default=15, help="seconds between looks at the run")
+    p.add_argument("--port", type=int, default=PORT, help="Chrome's debug port")
+    sys.exit(asyncio.run(main(p.parse_args())))

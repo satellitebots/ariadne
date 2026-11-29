@@ -62,8 +62,12 @@ def ensure_worker():
     maybe_open_window()
     paths.ensure()
     from .procs import spawn_detached
+    # Every ARIADNE_* setting goes along explicitly: a worker started through WMI (when this process's job forbids
+    # breakaway) gets only the variables passed here, and without ARIADNE_STATE it would work on the real database
+    # instead of the one that started it (an e2e run's, a mock's).
+    ours = {k: v for k, v in os.environ.items() if k.startswith("ARIADNE_")}
     spawn_detached([paths.PYTHON, "-m", "ariadne.daemon", "serve"], paths.LOGS / "worker.log", paths.ROOT,
-                   {"PYTHONPATH": str(paths.ROOT), "PYTHONIOENCODING": "utf-8"})
+                   {**ours, "PYTHONPATH": str(paths.ROOT), "PYTHONIOENCODING": "utf-8"})
     return True
 
 
@@ -124,8 +128,9 @@ def reconcile(store):
 
 
 def _watchdog(store, broker):
-    """The watchdog, told what runs by the broker: it never unloads a model under a lease holder, and a run it has
-    to stop is cancelled at its boundary with the readings."""
+    """The watchdog, told what runs by the broker: it never unloads a model under a lease holder and never stops a
+    run. Stopping is deliberate (the person cancels or parks); at the top of its escalation it puts the readings on
+    the run, where every front shows them. It once cancelled a healthy run on a probe of the wrong port (29 Nov)."""
     from . import watchdog
 
     def holder():
@@ -134,9 +139,9 @@ def _watchdog(store, broker):
 
     def flag(ref, why):
         if ref and store.run(ref):
-            store.run_set(ref, error="cancel requested")
-            store.event(ref, "watchdog", why)
-            return f"flagged {ref}"
+            store.event(ref, "watchdog", f"the machine looks unwell: {why}. The run keeps going; park or cancel it "
+                                         "if you want it stopped")
+            return f"reported on {ref}"
         return "no run was holding the machine"
 
     stop = watchdog.start(store, running=holder, flag=flag)

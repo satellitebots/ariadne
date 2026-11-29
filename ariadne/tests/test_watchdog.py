@@ -117,3 +117,26 @@ def test_the_worker_serve_loop_starts_the_watchdog(monkeypatch):
 
 def test_unload_names_the_server_it_asked(tmp_path):
     assert "nothing answered" in watchdog.unload_model("http://127.0.0.1:1")
+
+
+
+def test_the_watchdog_never_stops_a_run_it_reports_on_it(tmp_path, monkeypatch):
+    """At the top of its escalation the watchdog puts the readings on the run; stopping stays the person's act."""
+    from ariadne import daemon, durable
+    store = durable.Store(tmp_path / "a.db")
+    store.sign({"name": "t-dog", "flow": "coding", "goal": "g", "workspace": str(tmp_path), "steps": [],
+                "trigger": {"kind": "manual"}})
+    rid = store.run_new(store.task_by_name("t-dog")["id"])
+    store.run_set(rid, status="running")
+    seen = {}
+    monkeypatch.setattr(watchdog, "start", lambda store, **kw: seen.update(kw) or (lambda: None))
+    daemon._watchdog(store, type("B", (), {"holder": lambda self: {"ref": rid}})())
+    assert "reported" in seen["flag"](rid, "free RAM 900 MB < 1500 MB")
+    r = store.run(rid)
+    assert r["status"] == "running" and r["error"] != "cancel requested"
+    assert any(e["kind"] == "watchdog" and "keeps going" in e["detail"] for e in store.events(rid, limit=20))
+
+
+def test_the_watchdog_probes_the_server_inference_really_uses(monkeypatch):
+    monkeypatch.setenv("ARIADNE_LLM_URL", "http://127.0.0.1:8929/v1")
+    assert watchdog.server_url() == "http://127.0.0.1:8929"

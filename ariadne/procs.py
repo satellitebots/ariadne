@@ -17,7 +17,19 @@ from ctypes import wintypes
 from pathlib import Path
 
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
-JOB_NAME = "Local\\ariadne"          # one named group: every process Ariadne starts belongs to it
+
+
+def _job_name():
+    """One named group per state folder: every process this Ariadne starts belongs to it, and `stop` ends only it.
+    The name was once the constant 'Local\\ariadne', so ending one group ended every Ariadne on the machine: the unit
+    suite's kill-switch test took down a live worker (an e2e run's, 29 Nov) and would have taken the person's."""
+    import hashlib
+    from . import paths
+    key = hashlib.sha1(str(Path(paths.STATE).resolve()).lower().encode()).hexdigest()[:12]
+    return f"Local\\ariadne-{key}"
+
+
+JOB_NAME = _job_name()
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 PROCESS_SET_QUOTA = 0x0100
 PROCESS_TERMINATE = 0x0001

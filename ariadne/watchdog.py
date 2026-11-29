@@ -198,10 +198,12 @@ def _safe(fn, *args):
 
 
 def server_url():
-    """The active model server's URL, or '' when none is registered. Model-free."""
+    """The model server inference really goes to (ARIADNE_LLM_URL included), or '' when none is registered. It read
+    only the registered server once, so with an override it probed a port nothing listened on, called the machine
+    wedged and stopped a healthy run (e2e, 29 Nov). Model-free."""
     try:
         from . import serving
-        return (serving.active().get("url") or "").rstrip("/")
+        return serving.base().rstrip("/")
     except Exception:
         return ""
 

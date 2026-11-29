@@ -25,8 +25,9 @@ steps:
       a fix elsewhere it depends on (say so in your report). Run the tests that cover it and fix what they show.
   - title: Prove it
     instruction: |
-      Run every command under '## Done when' in PLAN.md, and the repository's tests. Fix what fails (if the plan
-      was wrong, fix it and say so). Write CHECK.md: each command, what it printed (trimmed), and pass or fail,
+      Run every command under '## Done when' in PLAN.md, and the workspace's own tests if it has any (the
+      workspace is the project; leave any repository around it alone). Fix what fails (if the plan was wrong,
+      fix it and say so). Write CHECK.md: each command, what it printed (trimmed), and pass or fail,
       ending with the line 'RESULT: PASS' or 'RESULT: FAIL: <why>'. Then commit the change with a message that says
       what changed and why.
     outputs: [CHECK.md]

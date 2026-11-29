@@ -134,6 +134,24 @@ python tools/sync_hermes.py --to v0.24.0    # fetch, checkout, stage the pointer
 pytest -q                                   # test_hermes_contract names any flag, key or hook that moved
 ```
 
+## Tests
+
+```sh
+pytest -q                     # unit and contract tests, no model (about a minute)
+python -m e2e --mock          # + the terminal chat and the console end to end, on a fake model server (minutes)
+python -m e2e                 # the same on the real model (llama-swap; can take an hour)
+python -m e2e --only chat --show --wait-min 90
+```
+
+`python -m e2e` runs the unit suite, then drives the fronts the way a person does: the chat signs nothing itself but
+starts a signed coding task by asking the orchestrator ("start the task e2e-chat-hello"), and the UI test goes Home,
+template, draft form, Sign, run page in Chrome's debug mode. Each passes only when the worker's `hello.py` really
+prints hello world. Every run has its own state folder and ports (`sandbox/e2e/<time>-<mode>/`) with `report.md`,
+transcripts, screenshots, the worker's log and, with `--mock`, the fake model's request log. `e2e/fake_llm.py` is an
+OpenAI-compatible server with llama-swap's endpoints and a scripted brain that reads the same prompts a model gets
+(it writes each step's files with tool calls, answers as reviewer and orchestrator), so the whole stack - Hermes
+sessions, the gateway, the broker, the engine - runs without a GPU.
+
 ## Configure
 
 - Flows: `flows/<name>/flow.yaml` - coding, design, investigation, content. Add a flow by adding a folder.
