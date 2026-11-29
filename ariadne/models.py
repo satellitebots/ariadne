@@ -189,6 +189,9 @@ def load(path=None):
 def swap_entries(catalog=None, budget=None):
     """llama-swap `models:` entries for every agent/generate/embed model (they start only when asked for)."""
     from .kvcache import KV_DIR
+    # llama-server refuses to start when --slot-save-path is not an existing folder ("not a directory"), so on a
+    # fresh state folder every model failed to load until something else happened to create it (e2e, 29 Nov).
+    KV_DIR.mkdir(parents=True, exist_ok=True)
     cat = catalog or load()
     out = {}
     for m in cat.models.values():

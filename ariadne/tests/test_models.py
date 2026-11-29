@@ -149,3 +149,12 @@ def test_kv_cache_parks_per_session_step_and_model(tmp_path):
     assert "skipped" in KVCache(tmp_path, post=broken).save("s3", "m")   # never fails a task
 
 
+
+
+def test_the_slot_save_folder_exists_before_any_model_starts(tmp_path, monkeypatch):
+    """llama-server exits at once when --slot-save-path is not a folder; a fresh state folder has none (29 Nov)."""
+    from ariadne import kvcache
+    kv = tmp_path / "fresh-state" / "kv"
+    monkeypatch.setattr(kvcache, "KV_DIR", kv)
+    e = modellib.swap_entries()
+    assert kv.is_dir() and any(kv.as_posix() in x["cmd"] for x in e.values())
