@@ -456,8 +456,9 @@ def unit(env, a):
     return {"ok": p.returncode == 0, "seconds": round(time.time() - t0), "detail": tail[0], "files": ["unit.txt"]}
 
 
-# Minutes one run may take on the real model, by scenario (an investigation needs about 50 here: G2, 29 Nov).
-REAL_BUDGET = {"ui-investigation": 90, "ui-content": 90, "chat-define": 60}
+# Minutes one run may take on the real model, by scenario (8 GB GPU: an investigation needs ~50, a researched
+# 4-section guide ~95; G2, 29-30 Nov).
+REAL_BUDGET = {"ui-investigation": 90, "ui-content": 150, "chat-define": 60}
 
 SCENARIOS = [("unit", "unit", unit), ("chat-ask", "chat", chat_ask), ("chat-start", "chat", chat_start),
              ("chat-define", "chat", chat_define), ("chat-control", "chat", chat_control),
