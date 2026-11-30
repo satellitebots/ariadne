@@ -103,3 +103,27 @@ def test_a_gateway_already_gone_needs_no_cli_stop(tmp_path, monkeypatch):
     p.wait()
     (tmp_path / "gateway.lock").write_text(json.dumps({"pid": p.pid}))
     assert engine.stop_gateway(tmp_path) is True and cli == []
+
+
+def test_a_cancel_during_a_slow_kv_restore_is_not_held_up(env):
+    """A restore on the real model takes ~20 s; a cancel must not wait for it."""
+    store, broker, server, tmp = env
+    rid = start(store, make_spec(tmp / "ws", [{"title": "A", "instruction": "a"}]))
+    calls = []
+
+    def slow_restore(*a):
+        calls.append(1)
+        store.run_set(rid, error="cancel requested")
+        time.sleep(30)
+    kv = SimpleNamespace(save=lambda *a: None, restore=slow_restore, drop=lambda *a: None)
+    eng = engine.Engine(store, FLOWS, broker, step_runner=Script({}), kv=kv)
+    t0 = time.time()
+    assert eng._wake(rid, rid, "m", "step-1") is False
+    assert time.time() - t0 < 5 and calls == [1]
+
+
+def test_a_restore_without_a_cancel_goes_on(env):
+    store, broker, server, tmp = env
+    rid = start(store, make_spec(tmp / "ws", [{"title": "A", "instruction": "a"}]))
+    kv = SimpleNamespace(save=lambda *a: None, restore=lambda *a: time.sleep(0.6), drop=lambda *a: None)
+    assert engine.Engine(store, FLOWS, broker, step_runner=Script({}), kv=kv)._wake(rid, rid, "m", "s") is True

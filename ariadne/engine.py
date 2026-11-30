@@ -624,7 +624,8 @@ class Engine:
                 prompt = (STEERING.format(notes="\n- ".join(notes)) + "\n" if notes else "") + RESUME_PROMPT
                 self.store.event(rid, "ask" if q else "park",
                                  "resumed" + (f" with {len(notes)} steering note(s)" if notes else ""))
-                self.kv.restore(title, step["model"], scope)
+                if not self._wake(rid, title, step["model"], scope):
+                    return RunResult(r.text, CANCELLED, r.log, r.session_id)
                 r = self._runner(rid, flow, "step", prompt, ws, step, session=r.session_id or None)
                 continue
             pending = jobs.for_task(rid, "pending", self.store_jobs_db())
@@ -640,7 +641,8 @@ class Engine:
                 self.store.event(rid, "job", f"{j['id']} {j['status']}: exit {j['exit_code']} in {res.get('seconds')} s")
                 results.append(jobs.result_text(j))
             lease.switch(step["model"], kind="worker")
-            self.kv.restore(title, step["model"], scope)
+            if not self._wake(rid, title, step["model"], scope):
+                return RunResult(r.text, CANCELLED, r.log, r.session_id)
             r = self._runner(rid, flow, "step", JOB_RESULT_PROMPT.format(results="\n\n".join(results)), ws, step,
                              session=r.session_id or None)
         return r
@@ -656,6 +658,25 @@ class Engine:
     def _wait_answered(self, rid, poll=2.0):
         while permissions.pending(rid) and not self._cancelled(rid):
             time.sleep(poll)
+
+    def _wake(self, rid, title, model, scope):
+        """Restore the step's KV cache, watching for a cancel meanwhile. False when the run was cancelled. On the
+        real model a restore loads the model and the saved slot (~20 s); a cancel waited for it (e2e chat-control,
+        30 Nov: 25 s after a resume, 3 s otherwise). A cancelled restore is left to finish in the background."""
+        import threading
+        done = threading.Event()
+
+        def work():
+            try:
+                self.kv.restore(title, model, scope)
+            except Exception:
+                pass
+            done.set()
+        threading.Thread(target=work, daemon=True, name=f"kv-restore-{rid}").start()
+        while not done.wait(0.5):
+            if self._cancelled(rid):
+                return False
+        return not self._cancelled(rid)
 
     def _take_machine_back(self, rid, step, lease, note):
         again = self.broker.acquire("worker", rid, step["model"], note=note)

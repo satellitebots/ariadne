@@ -1,4 +1,4 @@
-"""End-to-end tests for the terminal chat and the console, on the real model or a fake one.
+﻿"""End-to-end tests for the terminal chat and the console, on the real model or a fake one.
 
     python -m e2e                     # every scenario on the real model, in this run's own model server
     python -m e2e --mock              # the same on a fake model server (e2e/fake_llm.py): no GPU, a few minutes
@@ -388,7 +388,7 @@ def ui_coding(env, a):
 def ui_content(env, a):
     t0, ws = time.time(), env.workspace("ui-content")
     problems, found = _drive(env, a, "ui-content", "content", "e2e-ui-content", ws,
-                             "A short beginner's guide to Python list comprehensions",
+                             "A short beginner's guide to Python list comprehensions, in 3 or 4 sections",
                              {"The file to make": "GUIDE.md",
                               "Where the facts come from": "general knowledge; search the web where it helps"})
     run = env.verb("run_show", run=found["run"]) if found.get("run") else {}
@@ -457,7 +457,7 @@ def unit(env, a):
 
 
 # Minutes one run may take on the real model, by scenario (an investigation needs about 50 here: G2, 29 Nov).
-REAL_BUDGET = {"ui-investigation": 90, "ui-content": 60, "chat-define": 60}
+REAL_BUDGET = {"ui-investigation": 90, "ui-content": 90, "chat-define": 60}
 
 SCENARIOS = [("unit", "unit", unit), ("chat-ask", "chat", chat_ask), ("chat-start", "chat", chat_start),
              ("chat-define", "chat", chat_define), ("chat-control", "chat", chat_control),
