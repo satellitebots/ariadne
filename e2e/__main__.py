@@ -456,6 +456,9 @@ def unit(env, a):
     return {"ok": p.returncode == 0, "seconds": round(time.time() - t0), "detail": tail[0], "files": ["unit.txt"]}
 
 
+# Minutes one run may take on the real model, by scenario (an investigation needs about 50 here: G2, 29 Nov).
+REAL_BUDGET = {"ui-investigation": 90, "ui-content": 60, "chat-define": 60}
+
 SCENARIOS = [("unit", "unit", unit), ("chat-ask", "chat", chat_ask), ("chat-start", "chat", chat_start),
              ("chat-define", "chat", chat_define), ("chat-control", "chat", chat_control),
              ("ui-coding", "ui", ui_coding), ("ui-content", "ui", ui_content),
@@ -471,6 +474,7 @@ def start_models(env):
                   "fake_llm.out")
         wait_up(f"http://127.0.0.1:{PORT_FAKE}/health", 30, "the fake model server")
         env.vars["ARIADNE_LLM_URL"] = f"http://127.0.0.1:{PORT_FAKE}/v1"
+        env.vars["ARIADNE_FAKE_MODELS"] = "1"          # the fake answers for every catalog model
         return "fake model server (e2e/fake_llm.py)"
     env.models = ContainedModels(env.env, PORT_MODELS, env.out)
     env.vars["ARIADNE_LLM_URL"] = env.models.start()
@@ -550,8 +554,10 @@ def main(argv=None):
         if chosen:
             models = start_models(env)
             start_console(env)
+        base_wait = env.wait_min
         for name, _, fn in chosen:
             print(f"== {name}", flush=True)
+            env.wait_min = base_wait if a.wait_min or env.mock else REAL_BUDGET.get(name, base_wait)
             try:
                 results[name] = fn(env, a)
             except Exception as e:

@@ -128,8 +128,10 @@ def detect_at_boot(profile=None, log=print):
         rows = modelindex.shortlist(models.load(), modelindex.scan(vram=b["vram_gb"], ram=b["ram_gb"]))
         fast = sum(1 for v in rows if v.tier == "gpu")
         run = sum(1 for v in rows if v.tier != "no")
-        log(f"models: {run} of {len(rows)} in the catalog can run here ({fast} fit in VRAM); "
-            f"`ariadne models index` for the list")
+        cat = models.load()
+        have = [m.name for m in cat.models.values() if m.kind != "image" and m.installed()]
+        log(f"models: {len(have)} downloaded ({', '.join(have) or 'none'}); {run} of {len(rows)} in the catalog "
+            f"could run here ({fast} fit in VRAM); `ariadne models index` for the list")
     except Exception as e:
         log(f"models: could not index the catalog ({e})")
     return b

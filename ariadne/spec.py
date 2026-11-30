@@ -141,7 +141,12 @@ def validate(spec, flows, catalog=None):
         model = st.get("model") or (flow.step_model if flow else "")
         if catalog is not None and model:
             try:
-                catalog.get(model)
+                m = catalog.get(model)
+                installed = getattr(m, "installed", None)
+                if callable(installed) and getattr(m, "kind", "") != "image" and not installed() \
+                        and not __import__("os").environ.get("ARIADNE_FAKE_MODELS"):
+                    problems.append(f"{where}: model {model} is not downloaded on this machine "
+                                    f"(python -m ariadne models install {model}, or pick an installed model)")
             except Exception:
                 problems.append(f"{where}: model {model} is not in the catalog")
         each = str(st.get("each") or "").strip()

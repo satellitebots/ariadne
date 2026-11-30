@@ -1,4 +1,4 @@
-"""Model choice, sessions and KV parking: the catalog, a model per step in the backbrief, sign-off locks it, nothing
+﻿"""Model choice, sessions and KV parking: the catalog, a model per step in the backbrief, sign-off locks it, nothing
 runs until every chosen model and tool is there (no weights, no network, no Hermes)."""
 import json
 
@@ -54,8 +54,8 @@ class FakeKV:
 
 def test_catalog_has_a_model_per_job_that_runs_here():
     cat = modellib.load()
-    assert cat.defaults == {"coding": "qwen3.6-35b-a3b", "design": "gemma-4-12b",
-                            "investigation": "gemma-4-12b", "content": "gemma-4-12b",
+    assert cat.defaults == {"coding": "qwen3.6-35b-a3b", "design": "qwen3.6-35b-a3b",
+                            "investigation": "qwen3.6-35b-a3b", "content": "qwen3.6-35b-a3b",
                             "quick": "qwen3.5-9b", "image": "z-image-turbo", "router": "router", "embed": "embed"}
     assert cat.policy["families"] == ["gemma", "qwen", "sd-turbo", "z-image-turbo"]
     assert cat.policy["image"] == "z-image-turbo"

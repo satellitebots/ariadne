@@ -46,6 +46,25 @@ def _clean_output(out):
     return "\n".join(lines).strip()
 
 
+def _halt(p, home):
+    """Stop a worker run now: the CLI's tree, then the home's Hermes gateway, then read what it printed. The turn
+    runs in the gateway, not in the CLI: without stopping it a parked run kept generating on the GPU (25 Nov) and a
+    cancelled one lived on (Ariadne resumes the session itself, --resume, after a park). The gateway is stopped
+    before the pipes are read because it holds them open: reading first waited for its idle exit, ~20 s of every
+    cancel (e2e chat-control, 29 Nov)."""
+    _kill_tree(p)
+    stop_gateway(home)
+    try:
+        return p.communicate(timeout=10)
+    except subprocess.TimeoutExpired:
+        for f in (p.stdout, p.stderr):
+            try:
+                f.close()
+            except Exception:
+                pass
+        return "", ""
+
+
 def _kill_tree(p):
     if os.name == "nt":
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
@@ -65,14 +84,69 @@ def _latest_session(home, since):
         return ""
 
 
+def _gateway_pids(home):
+    """The pids a worker home's Hermes gateway has recorded: this Hermes writes gateway.lock and gateway_state.json
+    (JSON with a "pid"); older ones wrote gateway.pid (a number)."""
+    pids = set()
+    for name in ("gateway.lock", "gateway_state.json", "gateway.pid"):
+        try:
+            text = (Path(home) / name).read_text(encoding="utf-8").strip()
+            pid = json.loads(text).get("pid") if text.startswith("{") else int(text)
+            if pid:
+                pids.add(int(pid))
+        except (OSError, ValueError, AttributeError):
+            continue
+    return pids
+
+
 def stop_gateway(home):
     """Stop the Hermes gateway of a worker home. Hermes's CLI runs every session through a gateway it starts on
-    demand (gateway run --idle-exit); it is stopped at daemon start and when a run is cancelled, so nothing it holds
-    can carry on unseen."""
-    if not (Path(home) / "gateway.pid").exists():
-        return
-    subprocess.run([str(paths.HERMES_EXE), "gateway", "stop", "--yes"], env=dict(os.environ, HERMES_HOME=str(home)),
-                   stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+    demand (gateway run --idle-exit); it is stopped at daemon start and when a run is cancelled or parked, so nothing
+    it holds can carry on unseen. It is killed directly (seconds); the CLI stop is the fallback. Until 29 Nov this
+    looked only for gateway.pid, which this Hermes no longer writes: a cancel never stopped the gateway."""
+    pids = _gateway_pids(home)
+    if not pids:
+        return False
+    stopped = False
+    try:
+        import psutil
+        for pid in pids:
+            try:
+                p = psutil.Process(pid)
+                if "gateway" not in " ".join(p.cmdline()):
+                    stopped = True                             # a reused pid: not ours, and the gateway is gone
+                    continue
+                for c in p.children(recursive=True):
+                    c.kill()
+                p.kill()
+                stopped = True
+            except psutil.NoSuchProcess:
+                stopped = True              # already gone (usually killed with the CLI's tree): nothing to stop.
+            except psutil.Error:            # Taking that for a failure ran the slow CLI stop: 20 s of every cancel.
+                continue
+    except ImportError:
+        pass
+    if not stopped:
+        subprocess.run([str(paths.HERMES_EXE), "gateway", "stop", "--yes"], env=dict(os.environ, HERMES_HOME=str(home)),
+                       stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+    return True
+
+
+def model_missing(model):
+    """'' when the model's weights are on this machine (or it is not a catalog model), else what to do about it.
+    A step on a model with no weights failed every call with HTTP 500, retried for 14 minutes and said nothing
+    (ui-content, 29 Nov). ARIADNE_FAKE_MODELS=1 (a fake model server: the mock, e2e --mock) skips the check."""
+    if not model or os.environ.get("ARIADNE_FAKE_MODELS"):
+        return ""
+    try:
+        from . import models as modellib
+        m = modellib.load().get(model)
+    except Exception:
+        return ""
+    if m.kind == "image" or m.installed():
+        return ""
+    return (f"model {model} is not downloaded on this machine: run `python -m ariadne models install {model}` "
+            f"({m.size_gb:g} GB), or set the step to an installed model (`python -m ariadne models`)")
 
 STEP_PROMPT = """You are a worker of Ariadne. You do one step of a signed task: this step's work is yours, done fully.
 
@@ -300,25 +374,18 @@ def hermes_step(flow, kind, prompt, workspace, ref, model, tools, session=None, 
         if progress:
             progress.poll()
         if stop():                          # a cancel is now: an 8-minute model call held one for minutes (26 Nov)
-            _kill_tree(p)
-            stdout, stderr = p.communicate()
+            stdout, stderr = _halt(p, home)
             code = CANCELLED
             break
         if (park.requested() and kind == "step") or permissions.pending(ref):
             if boundary.reached():          # let the call in flight finish, then stop at that boundary (resumable)
-                _kill_tree(p)
-                stdout, stderr = p.communicate()
+                stdout, stderr = _halt(p, home)
                 code = PARKED
                 break
         else:
             boundary.pos = None
     if progress:
         progress.poll()
-    if code in (CANCELLED, PARKED):
-        # The turn runs in the home's Hermes gateway, not in the CLI process killed above: without this a parked run
-        # kept generating on the GPU (seen 25 Nov: "parked", gateway turn running, GPU at 98%) and a cancelled one
-        # lived on. Ariadne resumes the session itself (--resume) after a park.
-        stop_gateway(home)
     out = (stdout or "") + ("\n[stderr]\n" + stderr if (stderr or "").strip() else "")
     log.write_text(" ".join(cmd) + "\n\n" + out, encoding="utf-8")
     sid = _SESSION_ID.findall(out) or ([session or _latest_session(home, started)] if code in (PARKED, CANCELLED) else [])
@@ -412,6 +479,10 @@ class Engine:
                     self.store.run_set(rid, status="waiting")
                     lease.yield_turn(note=f"step {step['n']}")
                     self.store.run_set(rid, status="running")
+                missing = model_missing(step["model"])
+                if missing:
+                    self.store.run_set(rid, step=step["n"])
+                    return self._end(rid, "needs_you", error=f"step {step['n']} ({step['title']}): {missing}")
                 if lease.model != step["model"]:
                     lease.switch(step["model"])
                 self.store.run_set(rid, step=step["n"])
@@ -532,6 +603,8 @@ class Engine:
         title = rid
         scope = f"step-{step['n']}"
         for _ in range(40):
+            if r.exit_code == CANCELLED:        # nothing to resume: no KV save (it took ~20 s of every cancel)
+                return r
             self.kv.save(title, step["model"], scope)
             q = permissions.pending(rid)
             if q or r.exit_code == PARKED:

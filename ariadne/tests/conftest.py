@@ -12,6 +12,13 @@ def _private_state(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _models_assumed(monkeypatch):
+    """Tests use catalog model names without needing their weights on the machine; the preflight's own tests
+    remove this."""
+    monkeypatch.setenv("ARIADNE_FAKE_MODELS", "1")
+
+
+@pytest.fixture(autouse=True)
 def woken(monkeypatch):
     """Tests never start the real worker. A front installs `daemon.ensure_worker` as the waker; here it only counts,
     and the waker (module state in verbs) is reset for every test."""

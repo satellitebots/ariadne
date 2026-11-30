@@ -19,6 +19,7 @@ from pathlib import Path
 if __name__ == "__main__" or os.environ.get("ARIADNE_MOCK") == "1":
     os.environ.setdefault("ARIADNE_STATE", tempfile.mkdtemp(prefix="ariadne-mock-"))
 
+os.environ.setdefault("ARIADNE_FAKE_MODELS", "1")      # the mock's models are scripted, not downloaded
 from . import durable, engine as enginemod, flows as flowlib, jobs, park, paths, permissions, spec as speclib, verbs  # noqa: E402
 from .broker import Broker  # noqa: E402
 
