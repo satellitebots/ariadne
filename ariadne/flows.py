@@ -5,6 +5,7 @@ gets, and which tools the read-only plan phase may call. The runtime reads the f
 shared_skill_dirs, plan_tools); prepare_homes() only creates the per-flow home the runtime keeps its sessions and
 markers in.
 """
+import os
 import json
 import shutil
 from dataclasses import dataclass, field
@@ -30,9 +31,10 @@ BASE_CONFIG = {
     "models_dev": {"url": "http://127.0.0.1:9/models-dev-disabled.json"},
     "updates": {"check": False},
     "telemetry": {"shared_metrics": {"enabled": False, "send": False}},
-    # No tool_search/tool_call bridge: a step sees exactly its own tools (the bridge let a worker reach web_extract,
-    # which the keyless backend cannot serve, on the first real run).
-    "tools": {"tool_search": {"enabled": "off"}},
+    # Hermes tool search on: every tool stays reachable, but the rarely used ones sit behind a search bridge instead
+    # of filling every prompt with their schemas. A/B on the real model, ui-coding (29 Nov): off 32.1K tokens in per
+    # call, 27 calls, 13.8 min; on 19.4K, 20 calls, 11.4 min; both passed. ARIADNE_TOOL_SEARCH=off turns it off.
+    "tools": {"tool_search": {"enabled": os.environ.get("ARIADNE_TOOL_SEARCH", "on")}},
     # Hermes' approval and guard layers are off: Ariadne runs locally, unattended, on the person's own machine
     # (they asked for every Hermes restriction removed). The code-level guards, hardline blocks and the binary-file
     # write refusal included, are lifted by tools/permissions_hook.py; permissions.yaml is the only policy.
