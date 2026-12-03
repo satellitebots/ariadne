@@ -250,9 +250,20 @@ def draft_fill(draft: str, name: str = "", workspace: str = "", goal: str = "", 
                          {"kind": "cron", "cron": trig} if len(trig.split()) == 5 else {"kind": "at", "at": trig})
     if params:
         sp["params"] = {**(sp.get("params") or {}), **{k: str(v) for k, v in params.items() if str(v).strip()}}
+    sp, _ = _shape(d, sp)
     ctx.store.draft_set(d["id"], sp)
     ctx.store.event(d["id"], "draft", "filled in from the form")
     return _draft_view(ctx.store.draft(d["id"]))
+
+
+def _shape(d, sp):
+    """Answers that go into a check command, translated to one value by the orchestrator model (translate.py).
+    Returns the spec and the questions the model could not settle."""
+    from . import translate
+    shaped, notes, questions = translate.shape(sp, d.get("asks") or {}, ctx, d["id"])
+    for n in notes:
+        ctx.store.event(d["id"], "draft", "answer shaped for its command: " + n)
+    return shaped, questions
 
 
 @verb("define")
@@ -279,10 +290,16 @@ def sign(draft: str) -> dict:
     """Sign a draft: it becomes the next version of its task (or a new task) and is scheduled by its trigger.
     Only a draft with no problems can be signed."""
     d = _draft(draft)
+    shaped, questions = _shape(d, d["spec"])
+    if shaped is not d["spec"]:
+        ctx.store.draft_set(d["id"], shaped)
+        d = ctx.store.draft(d["id"])
     try:
         sp = speclib.validate(d["spec"], ctx.flows, ctx.catalog)
     except speclib.SpecError as e:
-        raise VerbError("not ready to sign: " + "; ".join(e.problems))
+        raise VerbError("not ready to sign: " + "; ".join(questions + e.problems))
+    if questions:
+        raise VerbError("not ready to sign: " + "; ".join(questions))
     other = ctx.store.task_by_name(sp["name"])
     if other and other["id"] != d["task_id"]:
         raise VerbError(f"a task named '{sp['name']}' already exists; edit it, or choose another name")
