@@ -21,6 +21,14 @@ GENERIC = {"www", "com", "org", "net", "gov", "co", "uk", "io", "the", "news", "
            "investors", "edu", "html", "amp"}
 
 
+
+def _days(text):
+    """--within-days as a whole number of days; "4", "4 days" and "no more than 4 days back" all mean 4."""
+    nums = re.findall(r"\d+", str(text))
+    if len(nums) != 1:
+        raise ValueError(f"--within-days must be a number of days, got {text!r}")
+    return int(nums[0])
+
 def norm(s):
     return re.sub(r"[^a-z0-9]", "", s.lower())
 
@@ -42,7 +50,7 @@ def main(argv):
     try:
         lines = open(path, encoding="utf-8").read().splitlines()
         today = dt.date.fromisoformat(opt["--today"]) if "--today" in opt else dt.date.today()
-        window = int(opt["--within-days"]) if "--within-days" in opt else None
+        window = _days(opt["--within-days"]) if "--within-days" in opt else None
         need = int(opt.get("--min", 3))
     except (OSError, ValueError) as e:
         print(f"cannot check {path}: {e}")

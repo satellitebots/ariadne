@@ -713,7 +713,7 @@ class Engine:
         """Command gates run in the workspace; review gates go to a read-only reviewer run. Returns the failures."""
         failures = []
         for g in gates:
-            text = speclib.fill(g["text"], sp["params"])
+            text = (speclib.fill_command if g["type"] == "run" else speclib.fill)(g["text"], sp["params"])
             if g["type"] == "run":
                 try:
                     p = subprocess.run(text, shell=True, cwd=ws, capture_output=True, text=True, encoding="utf-8",
@@ -759,5 +759,6 @@ def _today(sp):
 def _gate_text(g, params):
     if not g:
         return "the step's outputs must exist"
-    return ("this command must exit 0 in the workspace: " if g["type"] == "run" else "a reviewer checks: ") + \
-        speclib.fill(g["text"], params)
+    if g["type"] == "run":
+        return "this command must exit 0 in the workspace: " + speclib.fill_command(g["text"], params)
+    return "a reviewer checks: " + speclib.fill(g["text"], params)

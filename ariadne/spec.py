@@ -119,6 +119,15 @@ def validate(spec, flows, catalog=None):
                      - set(ITEM_PARAMS))
     if missing:
         problems.append(f"params: the steps use {', '.join(missing)}, which have no value")
+    for k in sorted(command_params(s) & set(params) - set(missing)):
+        arg = as_arg(params[k])
+        if arg is None:
+            problems.append(f"params: {k} goes into a check command, so it must be one value (e.g. 4), "
+                            f"not {str(params[k])[:80]!r}")
+        else:
+            params[k] = arg                 # "no more than 4 days back." is signed as 4
+    if isinstance(s.get("params"), dict):
+        s["params"] = params
     steps = s.get("steps") or []
     if not isinstance(steps, list) or not steps:
         problems.append("steps: at least one step")
@@ -196,6 +205,28 @@ def validate(spec, flows, catalog=None):
 def fill(text, params):
     values = {**BUILTIN_PARAMS, **(params or {})}
     return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m.group(1), m.group(0))), text)
+
+
+def as_arg(value):
+    """A parameter value as one command-line argument, or None when it cannot be one. A person answers in words
+    ("no more than 4 days back."): when the words hold exactly one number, that number is the value."""
+    v = str(value).strip()
+    if v and not re.search(r"\s", v):
+        return v
+    nums = re.findall(r"-?\d+(?:\.\d+)?", v)
+    return nums[0] if len(nums) == 1 else None
+
+
+def command_params(spec):
+    """The names of the params a `run` gate puts into a command."""
+    gates = [g for g in spec.get("gates") or [] if isinstance(g, dict)] + \
+            [st.get("gate") for st in spec.get("steps") or [] if isinstance(st, dict) and isinstance(st.get("gate"), dict)]
+    return {m for g in gates if g.get("type") == "run" for m in re.findall(r"\{(\w+)\}", str(g.get("text", "")))}
+
+
+def fill_command(text, params):
+    """fill() for a command: each value goes in as one argument (as_arg), so words cannot break the command."""
+    return fill(text, {k: (as_arg(v) or v) for k, v in (params or {}).items()})
 
 
 # ---------- flow templates ----------

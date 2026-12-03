@@ -127,3 +127,51 @@ def test_a_restore_without_a_cancel_goes_on(env):
     rid = start(store, make_spec(tmp / "ws", [{"title": "A", "instruction": "a"}]))
     kv = SimpleNamespace(save=lambda *a: None, restore=lambda *a: time.sleep(0.6), drop=lambda *a: None)
     assert engine.Engine(store, FLOWS, broker, step_runner=Script({}), kv=kv)._wake(rid, rid, "m", "s") is True
+
+
+# ---------- a param in a check command (stock-analysis r1201-222312, 1 Dec) ----------
+
+def _inv_spec(ws, within):
+    return {"name": "t-inv", "flow": "investigation", "goal": "g", "workspace": str(ws),
+            "params": {"within_days": within},
+            "steps": [{"title": "Gather", "instruction": "sources within {within_days} days",
+                       "gate": {"type": "run", "text": "python {checks}/sources_ledger.py SOURCES.md "
+                                                       "--within-days {within_days}"}}]}
+
+
+def test_an_answer_in_words_is_signed_as_its_number(tmp_path):
+    from ariadne import paths
+    sp = speclib.validate(_inv_spec(paths.ROOT.parent / "elsewhere-ws", "no more than 4 days back."), FLOWS)
+    assert sp["params"]["within_days"] == "4"
+
+
+def test_an_answer_with_no_single_number_is_a_problem_at_signing():
+    from ariadne import paths
+    with pytest.raises(speclib.SpecError) as e:
+        speclib.validate(_inv_spec(paths.ROOT.parent / "elsewhere-ws", "between 3 and 5 days"), FLOWS)
+    assert "within_days goes into a check command" in str(e.value)
+
+
+def test_as_arg():
+    assert speclib.as_arg("14") == "14"
+    assert speclib.as_arg("no more than 4 days back.") == "4"
+    assert speclib.as_arg("GOOGL") == "GOOGL"
+    assert speclib.as_arg("between 3 and 5") is None
+
+
+def test_a_task_signed_before_the_fix_still_gets_one_argument():
+    """Specs signed before 3 Dec hold the words; the command gets the number."""
+    cmd = speclib.fill_command("x --within-days {within_days}", {"within_days": "no more than 4 days back."})
+    assert cmd == "x --within-days 4"
+    assert speclib.fill("sources within {within_days}", {"within_days": "w"}) == "sources within w"
+
+
+def test_the_ledger_check_reads_days_in_words(tmp_path):
+    from ariadne import paths
+    today = time.strftime("%Y-%m-%d")
+    (tmp_path / "SOURCES.md").write_text("\n".join(
+        f"- https://example{i}.com/a | example{i}.com | x | {today}" for i in range(3)), encoding="utf-8")
+    for days in ("4", "no more than 4 days back."):
+        p = subprocess.run([sys.executable, str(paths.ROOT / "checks/sources_ledger.py"), "SOURCES.md",
+                            "--within-days", days], cwd=tmp_path, capture_output=True, text=True)
+        assert p.returncode == 0, p.stdout + p.stderr

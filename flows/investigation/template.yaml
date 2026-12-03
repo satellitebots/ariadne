@@ -6,7 +6,7 @@
 params:
   question: "What should be answered, in one sentence?"
   must_contain: "What must a good answer contain (numbers, names, dates, a comparison, a recommendation)?"
-  within_days: "How far back may sources go, in days (e.g. 14 for news, 3650 for background)?"
+  within_days: "How far back may sources go: a number of days (e.g. 14 for news, 3650 for background)?"
 goal: "REPORT.md answers: {question}"
 steps:
   - title: Bound the question
